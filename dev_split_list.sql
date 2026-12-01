@@ -1,6 +1,26 @@
 create or replace table securities_report_dev.split_list as
 with
-split_tb as(
+--分割率付与パート
+--mufgを参照するようにしたためomit
+--unnest_others as(--修正後のテーブルをアンネストする
+--    select
+--        * except(split_data),
+--    from
+--        others_raw_tb
+--    left join
+--        unnest(split_data)
+--),
+--others_code_add as(
+--    select
+--        t1.*,
+--        t2.stock_code
+--    from
+--        unnest_others as t1
+--    inner join
+--        base as t2
+--        using(xbrl)
+--),
+split_tb as(--mufgの分割を正とするので先出情報以外は不要
     select
         *,
         split_stock_amount / exist_stock_amount + 1 as split_rate,
@@ -8,6 +28,8 @@ split_tb as(
         false as check_flg,
     from
         `jpx.stock_split_*`
+    where
+        release_date >= date_add(current_date('Asia/Tokyo'),interval - 30 day)
 ),
 refine_split_tb as(
     select
@@ -23,11 +45,23 @@ refine_split_tb as(
         using(stock_code,release_date)
 ),
 split_list as(--修正後のothers,stock_splitに加えmufgの株式分割履歴も入れる
+--mufgは少なくとも決算短信公開日の翌日には更新されていることを確認,一応は株式分割データを取得し続けるが参照はしないようにする
+--    select--決算短信に株式分割の有無の記載は義務ではないので抜けが多い,変なところで抜いてしまうこともある
+--        t1.stock_code,
+--        t1.split_date,
+--        t1.split_rate,
+--    from
+--        others_code_add as t1
+--    left join
+--        jpx.mufg_split_data as t2
+--        on t1.stock_code = t2.stock_code and t1.split_date = t2.split_date
+--    where
+--        t2.stock_code is null
+--    union distinct
     select --決算短信の補完と即時性のため入れているが、分割比率にノイズが多いのでmufgを正とする。mufgは遅延はあるが正確
         t1.stock_code,
         t1.split_date,
         t1.split_rate,
-        --'split' as type, 
     from
         refine_split_tb  as t1
     left join
@@ -40,9 +74,15 @@ split_list as(--修正後のothers,stock_splitに加えmufgの株式分割履歴
         stock_code,
         split_date,
         split_ratio as split_rate,
-        --'mufg' as type
     from
-        jpx.mufg_split_data --非定常更新のため定期的に実行すること
+        jpx.mufg_split_data 
+    union distinct
+    select --遅延するが正確
+        stock_code,
+        union_date as split_date,
+        union_ratio as split_rate,
+    from
+        jpx.mufg_union_data 
 )
 select 
     * 

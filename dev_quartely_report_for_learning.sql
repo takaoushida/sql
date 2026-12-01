@@ -15,7 +15,7 @@ all_summary as(
     select
         * 
     from
-        temp_folder.dev_all_summary 
+        temp_folder.all_summary 
 ),
 header_tb as(
     select

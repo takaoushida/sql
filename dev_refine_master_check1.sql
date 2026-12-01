@@ -11,7 +11,7 @@ stock_data as(--ETFなどのデータも入ってるので上場銘柄のみに�
         case when row_number = 1 then replace(period_start_date,' ','') else period_start_date end as period_start_date,
         case when row_number = 1 then replace(replace(period_end_date,'2017-02-29','2017-02-28'),' ','') else period_end_date end as period_end_date,
     from
-        `jpx_dev.summary_*` as t1
+        `jpx.summary_*` as t1
     inner join
         stock_codes as t2
         on t1.stock_code = t2.stock_code

@@ -1457,15 +1457,15 @@ select
         when net_income_rate >= 1 then 10
         else 11
     end as net_income_rate_tier,  --net_income_gain_flgは削除
-    ifnull(supervision_reason,'null') as supervision_reason,
-    ifnull(stock_reward_increase_flg,0)  as stock_reward_increase_flg,
-    ifnull(increase_past_day_tier,0) as increase_past_day_tier,
-    ifnull(decrease_past_day_tier,0) as decrease_past_day_tier,
-    ifnull(stock_split,0) as stock_split,
-    ifnull(quarter,99) as quarter,
-    ifnull(month,99) as month,
-    ifnull(q4_month_diff,99)  as q4_month_diff,
-    ifnull(type1,0) as type1,
+    supervision_reason,
+    stock_reward_increase_flg,
+    increase_past_day_tier,
+    decrease_past_day_tier,
+    stock_split,
+    quarter,
+    month,
+    q4_month_diff,
+    type1,
 from    
     pre_final
 );

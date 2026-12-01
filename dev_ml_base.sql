@@ -1,3 +1,59 @@
+/*
+2025-07-31変更点
+month,q4_month_diff追加
+一筆書きに戻した
+
+*/
+DECLARE stock_code STRING;
+DECLARE suffix STRING;
+--上場廃止銘柄のテーブルがワイルドカードだとメモリオーバーになるので1枚のテーブルにする
+for tables in(
+    with
+    delisting_dataset as(
+        select
+            distinct
+            replace(table_id,'delisting_','') as stock_code
+        from    
+            stock_data_delisting.__TABLES__
+    ),
+    delisting_table as(
+        select
+            distinct 
+            stock_code
+        from
+            stock_data.delisting_tables
+    )
+    select
+        t1.stock_code
+    from
+        delisting_dataset as t1
+    left join
+        delisting_table as t2
+        on t1.stock_code = t2.stock_code
+    where
+        t2.stock_code is null and t1.stock_code != 'None'
+    order by 1
+)
+    do  
+        execute immediate format(
+            """
+            insert into stock_data.delisting_tables --日によってフィールドの並び順が違うのでハードコーディング
+                select
+                    Date,	
+                    Open,	
+                    High,	
+                    Low	,
+                    Close,	
+                    cast(Volume as int64) as volume,	
+                    stock_code
+                from
+                    `stock_data_delisting.delisting_%s`
+
+            """, 
+        tables.stock_code
+        );
+end for;
+##################################################################################################################################################################################################################
 create or replace table feature_learning_dev.ml_base
 partition by created_at 
 cluster by stock_code as(
@@ -102,11 +158,11 @@ flg_add as(
 ),
 quartely_report as(
     select
-        t1.* except(earnings_title,operating_income_title,ordinaly_profit_title,net_income_title,period_month),
+        t1.* ,
         min(t1.period) over(partition by t1.stock_code) as min_period,        
         t1.net_assets / nullif(t1.total_assets,0) as equity_ratio,
         t2.year3_red_count,
-        ifnull(t2.q1_reward,0) + ifnull(t2.q2_reward,0) + ifnull(t2.q3_reward,0) + ifnull(t2.q4_reward,0) as stock_reward
+        ifnull(t1.q1_reward,0) + ifnull(t1.q2_reward,0) + ifnull(t1.q3_reward,0) + ifnull(t1.q4_reward,0) as stock_reward
     from
         `securities_report_dev.quartely_report_for_learning` as t1
     left join
@@ -1039,7 +1095,7 @@ pre_final as(
         on t1.created_at = t3.created_at and t1.market_cap_section = t3.market_cap_section
 )
 select  
-    * except(market_cap_section,ipo_flg,supervision_reason,increase_num,irregular_flg,change_flg,year3_red_count,stock_reward_increase_flg,increase_past_day_tier,decrease_past_day_tier,volume_tier,buyback_flg,stock_split,quarter,month,q4_month_diff,type1),
+    * except(supervision_reason,stock_reward_increase_flg,increase_past_day_tier,decrease_past_day_tier,stock_split,quarter,month,q4_month_diff,type1),
     case
         when rsi = 0 then 0
         when rsi < 10 then 1
@@ -1401,23 +1457,15 @@ select
         when net_income_rate >= 1 then 10
         else 11
     end as net_income_rate_tier,  --net_income_gain_flgは削除
-    market_cap_section,
-    cast(ifnull(ipo_flg,0) as string) as ipo_flg,
     ifnull(supervision_reason,'null') as supervision_reason,
-    cast(ifnull(increase_num,0) as string) as increase_num,
-    cast(ifnull(irregular_flg,0) as string) as irregular_flg,
-    cast(ifnull(change_flg,0) as string) as change_flg,
-    cast(year3_red_count as string) as year3_red_count,
-    cast(ifnull(stock_reward_increase_flg,0) as string) as stock_reward_increase_flg,
-    cast(ifnull(increase_past_day_tier,0) as string) as increase_past_day_tier,
-    cast(ifnull(decrease_past_day_tier,0) as string) as decrease_past_day_tier,
-    cast(volume_tier as string) as volume_tier,
-    cast(ifnull(buyback_flg,0) as string) as buyback_flg,
-    cast(ifnull(stock_split,0) as string) as stock_split,
-    cast(ifnull(quarter,99) as string) as quarter,
-    cast(ifnull(month,99) as string) as month,
-    cast(ifnull(q4_month_diff,99) as string) as q4_month_diff,
-    cast(ifnull(type1,0) as string) as type1,
+    ifnull(stock_reward_increase_flg,0)  as stock_reward_increase_flg,
+    ifnull(increase_past_day_tier,0) as increase_past_day_tier,
+    ifnull(decrease_past_day_tier,0) as decrease_past_day_tier,
+    ifnull(stock_split,0) as stock_split,
+    ifnull(quarter,99) as quarter,
+    ifnull(month,99) as month,
+    ifnull(q4_month_diff,99)  as q4_month_diff,
+    ifnull(type1,0) as type1,
 from    
     pre_final
 );
