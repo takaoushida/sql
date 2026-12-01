@@ -1,59 +1,3 @@
-/*
-2025-07-31変更点
-month,q4_month_diff追加
-一筆書きに戻した
-
-*/
-DECLARE stock_code STRING;
-DECLARE suffix STRING;
---上場廃止銘柄のテーブルがワイルドカードだとメモリオーバーになるので1枚のテーブルにする
-for tables in(
-    with
-    delisting_dataset as(
-        select
-            distinct
-            replace(table_id,'delisting_','') as stock_code
-        from    
-            stock_data_delisting.__TABLES__
-    ),
-    delisting_table as(
-        select
-            distinct 
-            stock_code
-        from
-            stock_data.delisting_tables
-    )
-    select
-        t1.stock_code
-    from
-        delisting_dataset as t1
-    left join
-        delisting_table as t2
-        on t1.stock_code = t2.stock_code
-    where
-        t2.stock_code is null and t1.stock_code != 'None'
-    order by 1
-)
-    do  
-        execute immediate format(
-            """
-            insert into stock_data.delisting_tables --日によってフィールドの並び順が違うのでハードコーディング
-                select
-                    Date,	
-                    Open,	
-                    High,	
-                    Low	,
-                    Close,	
-                    cast(Volume as int64) as volume,	
-                    stock_code
-                from
-                    `stock_data_delisting.delisting_%s`
-
-            """, 
-        tables.stock_code
-        );
-end for;
-##################################################################################################################################################################################################################
 create or replace table feature_learning_dev.ml_base
 partition by created_at 
 cluster by stock_code as(
@@ -164,9 +108,9 @@ quartely_report as(
         t2.year3_red_count,
         ifnull(t1.q1_reward,0) + ifnull(t1.q2_reward,0) + ifnull(t1.q3_reward,0) + ifnull(t1.q4_reward,0) as stock_reward
     from
-        `securities_report_dev.quartely_report_for_learning` as t1
+        `securities_report_prd.quartely_report_for_learning` as t1
     left join
-        `securities_report_dev.quartely_report_for_bi` as t2
+        `securities_report_prd.quartely_report_for_bi` as t2
         on t1.stock_code = t2.stock_code and t1.period = t2.period and t1.quarter = t2.quarter
 ),
 quartely_report_row_add as(--訂正を含めて最終行を割り出す,stock_code,period,quarter,release_date,refine_flgに対して一意
@@ -463,7 +407,7 @@ pre_confirm_split_tb as(
         t2.created_at,
         row_number() over(partition by stock_code,split_date order by created_at) as split_row_num
     from
-        securities_report_dev.split_list as t1
+        securities_report_prd.split_list as t1
     inner join
         date_tb as t2
         on t1.split_date <= t2.created_at and split_date >= min_dt
