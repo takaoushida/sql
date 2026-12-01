@@ -27,7 +27,7 @@ stock_data as(
         stock_split,
         buyback_flg
     from 
-        looker_datamart.stock_data_explanatory_valiable_add
+        feature_learning_prd.ml_base
     where 
         created_at >= '2025-04-01'
 ),
