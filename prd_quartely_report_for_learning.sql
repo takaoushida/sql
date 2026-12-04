@@ -309,6 +309,7 @@ select
     quarter_end_date,
     period,
     quarter,
+    period_month,
     refine_flg,
     refine_flg2,
     change_flg,
@@ -333,6 +334,6 @@ select
     EXP(SUM(LN(q4_split_rate))) as q4_split_rate
 from
     split_joint
-group by 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29
+group by 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30
 )
 

@@ -108,9 +108,9 @@ quartely_report as(
         t2.year3_red_count,
         ifnull(t1.q1_reward,0) + ifnull(t1.q2_reward,0) + ifnull(t1.q3_reward,0) + ifnull(t1.q4_reward,0) as stock_reward
     from
-        `securities_report_prd.quartely_report_for_learning` as t1
+        `securities_report_dev.quartely_report_for_learning` as t1
     left join
-        `securities_report_prd.quartely_report_for_bi` as t2
+        `securities_report_dev.quartely_report_for_bi` as t2
         on t1.stock_code = t2.stock_code and t1.period = t2.period and t1.quarter = t2.quarter
 ),
 quartely_report_row_add as(--訂正を含めて最終行を割り出す,stock_code,period,quarter,release_date,refine_flgに対して一意
@@ -407,7 +407,7 @@ pre_confirm_split_tb as(
         t2.created_at,
         row_number() over(partition by stock_code,split_date order by created_at) as split_row_num
     from
-        securities_report_prd.split_list as t1
+        securities_report_dev.split_list as t1
     inner join
         date_tb as t2
         on t1.split_date <= t2.created_at and split_date >= min_dt
@@ -721,6 +721,7 @@ point_add as(
         t1.created_at,
         t1.stock_code,
         t1.quarter,
+        t1.period_month,
         t1.type1,
         t1.close,
         t1.volume,

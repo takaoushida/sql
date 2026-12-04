@@ -777,6 +777,7 @@ point_add as(
         t1.created_at,
         t1.stock_code,
         t1.quarter,
+        t1.period_month,
         t1.type1,
         t1.close,
         t1.volume,

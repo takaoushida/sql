@@ -6,6 +6,7 @@ stock_data as(
     select 
         created_at,
         stock_code,
+        period_month,
         close,
         volume,
         quarter_net_income_rate,
