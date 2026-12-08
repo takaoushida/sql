@@ -1,3 +1,59 @@
+/*
+2025-07-31変更点
+month,q4_month_diff追加
+一筆書きに戻した
+
+*/
+DECLARE stock_code STRING;
+DECLARE suffix STRING;
+--上場廃止銘柄のテーブルがワイルドカードだとメモリオーバーになるので1枚のテーブルにする
+for tables in(
+    with
+    delisting_dataset as(
+        select
+            distinct
+            replace(table_id,'delisting_','') as stock_code
+        from    
+            stock_data_delisting.__TABLES__
+    ),
+    delisting_table as(
+        select
+            distinct 
+            stock_code
+        from
+            stock_data.delisting_tables
+    )
+    select
+        t1.stock_code
+    from
+        delisting_dataset as t1
+    left join
+        delisting_table as t2
+        on t1.stock_code = t2.stock_code
+    where
+        t2.stock_code is null and t1.stock_code != 'None'
+    order by 1
+)
+    do  
+        execute immediate format(
+            """
+            insert into stock_data.delisting_tables --日によってフィールドの並び順が違うのでハードコーディング
+                select
+                    Date,	
+                    Open,	
+                    High,	
+                    Low	,
+                    Close,	
+                    cast(Volume as int64) as volume,	
+                    stock_code
+                from
+                    `stock_data_delisting.delisting_%s`
+
+            """, 
+        tables.stock_code
+        );
+end for;
+##################################################################################################################################################################################################################
 create or replace table feature_learning_dev.ml_base
 partition by created_at 
 cluster by stock_code as(
@@ -115,14 +171,19 @@ quartely_report as(
 ),
 quartely_report_row_add as(--訂正を含めて最終行を割り出す,stock_code,period,quarter,release_date,refine_flgに対して一意
     select
-        *,
+        * ,
+        case when q1_reward > 0 then 1 else 0 end as q1_flg,
+        case when q2_reward > 0 then 1 else 0 end as q2_flg,
+        case when q3_reward > 0 then 1 else 0 end as q3_flg,
+        case when q4_reward > 0 then 1 else 0 end as q4_flg,      
         row_number() over(partition by stock_code,period,quarter order by release_date desc,refine_flg desc) as row_number
     from
         quartely_report
 ),
 quartely_report_max_only as(--最終行のみにする 
     select
-        * 
+        *,
+        q1_flg + q2_flg + q3_flg + q4_flg as reward_cnt
     from
         quartely_report_row_add
     where
@@ -421,13 +482,32 @@ confirm_split_tb as(--split_date以降の最初の日=翌営業日のみにす�
     where
         split_row_num = 1
 ),
---株価データに経営指標を結合
+nikkei_vi_tb as(
+    select
+        *,
+        close as nikkei_vi,
+        lag(close,1) over(order by date) as last_vi
+    from
+        finance_data.nikkei_vi
+),
+nikkei_vi_rate_add as(
+    select
+        *,
+        (close - last_vi) / last_vi as vi_change_rate
+    from
+        nikkei_vi_tb
+),
+###########################################################################################################################################################################################################################
+#########################################################################株価データに経営指標を結合##########################################################################################################################
+###########################################################################################################################################################################################################################
 split_add as(
     select
         t1.*,
         date_diff(t1.created_at,t2.release_date,day) as report_release_past_day,
         case when quarter = 4 then t2.release_date end as q4_release_date,
-        t2.* except(stock_code),
+        t2.* except(stock_code),    
+        extract(month from t1.created_at) as month,    
+        case when period_month + 1 = 13 then 1 else period_month + 1 end as period_start_month,
         t3. split_rate,--分割率,カテゴリとしては発表日ベース
         t3.release_date as split_release_date,--株式分割発表日
         t6.split_rate as real_split_rate,--実際の分割日ベースの分割率 split_stock_amount:今回の分割で増加する株式数
@@ -435,7 +515,9 @@ split_add as(
         t5.supervision_reason,
         t5.release_date as supervision_release_date,
         row_number() over(partition by t1.stock_code,t6.split_date order by t1.stock_code) as split_row_num,
-        t6.split_date as real_split_date
+        t6.split_date as real_split_date,
+        t7.nikkei_vi,
+        t7.vi_change_rate --恐怖指数前日比
     from
         flg_add as t1
     left join
@@ -452,6 +534,9 @@ split_add as(
     left join
         confirm_split_tb as t6 --stock_split,決算短信,mufgで取得したすべての株式分割日とrate
         on t1.stock_code = t6.stock_code and t1.created_at = t6.split_date
+    left join
+        nikkei_vi_rate_add as t7
+    on t1.created_at = t7.date
 ),
 quartely_report_add as(--実際の分割日ベースの分割率を翌営業日のみにする,split_row_num=1以外には付与されないがjoinで行が増幅するのでdistinct
     select
@@ -460,20 +545,28 @@ quartely_report_add as(--実際の分割日ベースの分割率を翌営業日�
         case when split_row_num = 1 then real_split_rate end as real_split_rate,
         --決算短信発表後、分割日以降次の決算短信までの、発行済み株式数への分割率適用用のベース分割率、決算短信発表日が分割実施日だった場合、分割後の株式数が記載されるためjoin_start_date != real_split_dateとする
         case when split_row_num = 1 and join_start_date != real_split_date then real_split_rate end as stock_mount_adjust_split_rate,
-        last_value(q4_release_date ignore nulls) over(partition by stock_code order by created_at) as last_q4_release_date  --最後に出た4qの決算短信の公開日
+        last_value(q4_release_date ignore nulls) over(partition by stock_code order by created_at) as last_q4_release_date,  --最後に出た4qの決算短信の公開日
+        case when month - period_start_month < 0 then month - period_start_month + 12 else month - period_start_month end + 1 as month_diff, --日付ベースの決算月からの月数
     from
         split_add
 ),
 data_tb as(--created_at,stock_codeに対し一意
     select
-        *,
+        * except(quarter),--quarterは決算短信由来のずれたquarterなのでここで破棄
         close / nullif(((running_net_income*1000000)/nullif(stock_amount,0)),0) as per,--株価収益率
         close / nullif(((net_assets*1000000)/nullif(stock_amount,0)),0) as pbr,--株価純資産倍率　※2024年版ではnet_assets*1000000*4になっていた,net_assetsは純資産だから四半期ごとの値じゃないので4倍してはいけない
         (running_net_income*1000000) / ((total_assets*1000000) * nullif((equity_ratio),0))  as roe,--自己資本利益率
         (running_net_income*1000000) / nullif((total_assets*1000000),0) as roa,--総資産利益率           
         max(split_release_date) over(partition by stock_code order by created_at) as running_release_date,   
         date_diff(created_at,supervision_release_date,day) as supervision_past_day,
-        avg(volume) over(partition by stock_code order by created_at rows between 250 preceding and current row) as avg_volume_1y,  --年間出来高平均      
+        avg(volume) over(partition by stock_code order by created_at rows between 250 preceding and current row) as avg_volume_1y,  --年間出来高平均
+        case
+            when month_diff in(1,2,3) then 1
+            when month_diff in(4,5,6) then 2
+            when month_diff in(7,8,9) then 3
+            when month_diff in(10,11,12) then 4
+            when month_diff >= 13 then 5
+        end as quarter,--日付ベースの決算月からのQ
         EXP(SUM(LOG(IFNULL(real_split_rate,1))) OVER (
             PARTITION BY stock_code
             ORDER BY created_at desc
@@ -484,12 +577,11 @@ data_tb as(--created_at,stock_codeに対し一意
             ORDER BY created_at 
             ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
         )) AS final_stock_mount_adjust_split_rate, ----決算短信発表後、分割日以降次の決算短信までの、発行済み株式数への分割率適用用の分割率
-        date_diff(created_at,last_q4_release_date,month) as q4_month_diff --最後に出た4qの決算短信の公開日との経過月数
     from
         quartely_report_add
 ),
 base_aggre as(--各テクニカル指標の元となる値を集計
-    select t1.* except(split_rate,q4_month_diff),
+    select t1.* except(split_rate),
         avg(t1.close) over(partition by t1.stock_code order by t1.created_at rows between 5 preceding and current row) as close_avg1, --5日間平均 
         avg(t1.close) over(partition by t1.stock_code order by t1.created_at rows between 20 preceding and current row) as close_avg2, --20日間平均
         avg(t1.close) over(partition by t1.stock_code order by t1.created_at rows between 60 preceding and current row) as close_avg3, --60日間平均
@@ -513,7 +605,15 @@ base_aggre as(--各テクニカル指標の元となる値を集計
             last_value(t1.real_split_rate ignore nulls) over(partition by t1.stock_code,t1.quarter,t1.join_start_date order by t1.created_at) 
         end as last_split_rate,--直近の株式分割率        
         t1.avg_volume_1y / t1.stock_amount as free_float_ratio, --流動株比率
-        case when t1.q4_month_diff <= 12 then t1.q4_month_diff end as q4_month_diff --遅延などにより12を上回ることが起こるので12以下とする
+        case
+            when t1.reward_cnt in (2) and t1.quarter in(2,4) then 1
+            when t1.reward_cnt = 1 and t1.quarter = 4 then 1
+        end as reward_quarter,--配当が出た後Q
+        case
+            when t1.reward_cnt = 2 and t1.quarter in(1,3) then 1
+            when t1.reward_cnt = 1 and t1.quarter = 1 then 1
+        end as after_reward_quarter,--配当が出るQ
+
      from 
         data_tb as t1
     left join
@@ -525,7 +625,10 @@ cum_split_rate_refine as(--株式分割による調整はここで確定
         * except(stock_reward,stock_amount,final_stock_mount_adjust_split_rate,adjust_split_rate),
         stock_reward / final_stock_mount_adjust_split_rate as stock_reward, --分割日に累計除算された配当
         close * adjust_split_rate as before_adjust_close, --株式分割による調整済みの値がcloseのため、調整前のcloseを再現する　※分割日は累計除算されず、分割日の前日以前は累計除算される        
-        final_stock_mount_adjust_split_rate * stock_amount as stock_amount --分割日に累計除算された株式数
+        final_stock_mount_adjust_split_rate * stock_amount as stock_amount, --分割日に累計除算された株式数
+        case when reward_quarter is not null then max(month_diff) over(partition by stock_code,period,quarter) end as pre_reward_month_diff,
+        case when after_reward_quarter is not null then  min(month_diff) over(partition by stock_code,period,quarter) end as pre_after_reward_month_diff,
+        row_number() over(partition by stock_code,period,month order by created_at desc) as desc_day_of_month         
     from
         base_aggre 
 ),
@@ -564,6 +667,13 @@ trend_add as(--移動平均のクロスを判別するフラグや各指標の�
         (close - before_close) / before_close as daily_volatility, --分母は以前はcloseだった
         lag(stock_reward,1) over(partition by stock_code order by created_at) as before_stock_reward,
         before_adjust_close * stock_amount as market_cap,--時価総額 
+        case 
+            when reward_quarter is not null and month_diff = pre_reward_month_diff and desc_day_of_month in(1,2) then 1
+            when reward_quarter is not null and month_diff = pre_reward_month_diff then -1
+            when reward_quarter is not null and month_diff - pre_reward_month_diff = -1 then -2
+            when after_reward_quarter is not null and month_diff = pre_after_reward_month_diff then 1
+            when after_reward_quarter is not null and month_diff - pre_after_reward_month_diff = 1 then 2
+        end as ex_dividend_flg --配当落ち,配当が確定する前月:-2,当月:-1,翌月:1,翌々月:2
     from 
         cum_split_rate_refine
 ),
@@ -720,7 +830,7 @@ point_add as(
     select
         t1.created_at,
         t1.stock_code,
-        t1.quarter,
+        t1.quarter as quarter,--ただのQは決算短信由来のQでjoin_start,end_date結合によりずれる
         t1.period_month,
         t1.type1,
         t1.close,
@@ -822,7 +932,7 @@ point_add as(
             else increase_num
         end as increase_num,
         case 
-            when report_release_past_day >= 120 or net_income is null then 1 
+            when report_release_past_day >= 120 or net_income is null or before_net_income is null then 1 
         end as irregular_flg,
         change_flg,
         case
@@ -890,8 +1000,12 @@ point_add as(
             when avg_volume_1y < 100000 then 5
             when avg_volume_1y >= 100000 then 6
         end as volume_tier,
-        q4_month_diff,
-        bolinger --ボリンジャバンド 20261002追加
+        month,
+        month_diff,
+        bolinger, --ボリンジャバンド 20261002追加
+        nikkei_vi,
+        vi_change_rate, --恐怖指数前日比
+        ex_dividend_flg
     from 
         sign_add3 as t1
     left join
@@ -1029,7 +1143,6 @@ pre_final as(
         case when t3.market_cap_section = 'small' then  mcs_top_relative_rate end as mcs_small_top_relative_rate,
         case when t3.market_cap_section = 'mid' then  mcs_top_relative_rate end as mcs_mid_top_relative_rate,
         case when t3.market_cap_section = 'large' then  mcs_top_relative_rate end as mcs_large_top_relative_rate,
-        extract(month from t1.created_at) as month
     from
         point_sum as t1
     left join
@@ -1040,7 +1153,7 @@ pre_final as(
         on t1.created_at = t3.created_at and t1.market_cap_section = t3.market_cap_section
 )
 select  
-    * except(supervision_reason,stock_reward_increase_flg,increase_past_day_tier,decrease_past_day_tier,stock_split,quarter,month,q4_month_diff,type1),
+    * except(supervision_reason,quarter,month,month_diff),
     case
         when rsi = 0 then 0
         when rsi < 10 then 1
@@ -1402,16 +1515,35 @@ select
         when net_income_rate >= 1 then 10
         else 11
     end as net_income_rate_tier,  --net_income_gain_flgは削除
+    case 
+        when nikkei_vi < 15   then 1
+        when nikkei_vi < 17.5 then 2
+        when nikkei_vi < 20   then 3
+        when nikkei_vi < 22.5 then 4
+        when nikkei_vi < 25   then 5
+        when nikkei_vi < 28   then 6
+        when nikkei_vi < 45   then 7
+        else 6 
+    end as nikkei_vi_tier, 
+    case
+        when vi_change_rate < -0.1  then 1
+        when vi_change_rate < -0.05 then 2 
+        when vi_change_rate < -0.02 then 3  
+        when vi_change_rate < 0     then 4
+        when vi_change_rate < 0.02  then 5
+        when vi_change_rate < 0.05  then 6
+        when vi_change_rate < 0.1   then 7
+        when vi_change_rate < 0.15  then 8
+        when vi_change_rate >= 0.15 then 9
+    end as vi_change_rate_tier,   
     ifnull(supervision_reason,'null') as supervision_reason,
-    ifnull(stock_reward_increase_flg,0)  as stock_reward_increase_flg,
-    ifnull(increase_past_day_tier,0) as increase_past_day_tier,
-    ifnull(decrease_past_day_tier,0) as decrease_past_day_tier,
-    ifnull(stock_split,0) as stock_split,
     ifnull(quarter,99) as quarter,
     ifnull(month,99) as month,
-    ifnull(q4_month_diff,99)  as q4_month_diff,
-    ifnull(type1,0) as type1,
+    ifnull(month_diff,99)  as month_diff,
+
 from    
     pre_final
 );
+
+
 

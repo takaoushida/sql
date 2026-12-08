@@ -1,13 +1,42 @@
 create or replace table securities_report_dev.all_others as 
+with
+all_others as(
+    select
+        coalesce(t1.xbrl,t2.pdf) as xbrl,
+        coalesce(t1.total_assets,t2.total_asset) as total_assets,
+        coalesce(t1.net_assets,t2.net_asset) as net_assets,
+        coalesce(t1.stock_amount,t2.stock_amount) as stock_amount,
+        coalesce(t1.period,t2.period) as period,
+        coalesce(t1.q1_reward,t2.q1_reward) as q1_reward,
+        coalesce(t1.q2_reward,t2.q2_reward) as q2_reward,
+        coalesce(t1.q3_reward,t2.q3_reward) as q3_reward,
+        coalesce(t1.q4_reward,t2.q4_reward) as q4_reward,
+        t1.split_data
+    from
+        `jpx.others_*` as t1
+    full outer join
+        `jpx.pdf_others_*` as t2
+        on t1.xbrl = t2.pdf      
+)
 select
     t1.release_date,
     t1.stock_code,
-    t2.*
+    t2.xbrl,
+    t2.total_assets,
+    t2.net_assets,
+    t2.stock_amount,
+    t2.period,
+    t2.q1_reward,
+    t2.q2_reward,
+    t2.q3_reward,
+    t2.q4_reward,
+    t2.split_data
 from
     securities_report_dev.refine_report_master as t1
 left join
-    `jpx.others_*` as t2
+    all_others as t2
     on t1.xbrl = t2.xbrl;
+
 
 create or replace table securities_report_dev.quartely_report_for_learning as(
 with
@@ -15,7 +44,7 @@ all_summary as(
     select
         * 
     from
-        temp_folder.all_summary 
+        securities_report_dev.all_summary
 ),
 header_tb as(
     select

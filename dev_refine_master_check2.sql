@@ -11,7 +11,7 @@ stock_data as(--ETFなどのデータも入ってるので上場銘柄のみに�
         case when row_number = 1 then replace(period_start_date,' ','') else period_start_date end as period_start_date,
         case when row_number = 1 then replace(replace(period_end_date,'2017-02-29','2017-02-28'),' ','') else period_end_date end as period_end_date,
     from
-        `jpx.summary_*`  as t1
+        securities_report_dev.all_summary as t1
     inner join
         stock_codes as t2
         on t1.stock_code = t2.stock_code
@@ -19,13 +19,13 @@ stock_data as(--ETFなどのデータも入ってるので上場銘柄のみに�
 header_tb as(--ヘッダー,単位,当期,前期の4行になっているのでヘッダーのみ取得
     select
         * except(period_start_date,period_end_date),
-        case
+        case 
             when regexp_contains(period_start_date,r'年') then parse_date('%Y年%m月%d日',period_start_date)
-            else cast(period_start_date as date)
+            else cast(period_start_date as date) 
         end as period_start_date,
-        case
+        case 
             when regexp_contains(period_end_date,r'年') then parse_date('%Y年%m月%d日',period_end_date)
-            else cast(period_end_date as date)
+            else cast(period_end_date as date) 
         end as period_end_date,
         substr(xbrl,strpos(xbrl,'tse-')+8,2) as gaap,
         substr(xbrl,strpos(xbrl,'tse-')+4,1) as scope, --aなら通期,qなら四半期,sなら単体(非連結)
@@ -73,7 +73,7 @@ period_add as(--西暦,決算月,quarterを取得
             WHEN REGEXP_CONTAINS(title, r'([0-9]{1})Q') THEN CAST(REGEXP_EXTRACT(title, r'([0-9]{1})Q') AS INT64)
             ELSE 4
         END AS title_quarter,--1Q~3Qは第N四半期とある。なければ4だが決算期変更の場合、確実にそうとは言えない。
-        case
+        case 
             when regexp_contains(title,r'日本基準') then 'jp'
             when regexp_contains(title,r'IFRS') then 'ifrs'
         end as title_gaap,
@@ -104,7 +104,7 @@ period_add as(--西暦,決算月,quarterを取得
             WHEN REGEXP_CONTAINS(inpage_title, r'第([0-9]{1})半期') THEN CAST(REGEXP_EXTRACT(inpage_title, r'第([0-9]{1})半期') AS INT64)
             WHEN REGEXP_CONTAINS(inpage_title, r'([0-9]{1})Q') THEN CAST(REGEXP_EXTRACT(inpage_title, r'([0-9]{1})Q') AS INT64)
         END AS inpage_quarter,    
-        case
+        case 
             when regexp_contains(title,r'日本基準') then 'jp'
             when regexp_contains(title,r'IFRS') then 'ifrs'
         end as inpage_gaap,
@@ -114,7 +114,7 @@ period_add as(--西暦,決算月,quarterを取得
         year_replace
 ),
 coalesce_period as(--基本的にinpageの方が正しいがinpageは取得できていないことがある
-    select
+    select 
         * ,  
         coalesce(inpage_period,title_period) as text_period,
         coalesce(inpage_period_month,title_period_month) as text_month, --2026年時点でtitleとinpageが異なるのが3行あり、いずれもinpageが正しい
@@ -126,31 +126,31 @@ coalesce_period as(--基本的にinpageの方が正しいがinpageは取得で�
         period_add
     where
         not regexp_contains(title,r'説明資料|説明会資料|決算説明会|SUMMARY|投資家QA')
-   
+    
 ),
 quarter_add as(
     select
         *,
-        case
+        case 
             when start_end_diff < 110 then 1
             when start_end_diff < 220 then 2
             when start_end_diff < 330 then 3
             when start_end_diff < 440 then 4
         end as start_quarter,
         case when end_release_lag >= 50 then 1 end as release_lag_flg,
-        case
-            when text_quarter = 1 and start_end_diff <= 60 then 1
+        case 
+            when text_quarter = 1 and start_end_diff <= 60 then 1 
             when text_quarter = 2 and start_end_diff <= 150 then 1
             when text_quarter = 3 and start_end_diff <= 240 then 1
             when text_quarter = 4 and start_end_diff <= 330 then 1
-        end as pre_short_flg,  
+        end as pre_short_flg,   
         false as omit_flg,
-        false as check_pass    
+        false as check_pass     
     from
     coalesce_period as t1
 
 ),
-refine_master as(
+refine_master as(--refine_masterはstart_month,quarterが欠落しているのを補完している
     select
         coalesce(t1.release_date,t2.release_date) as release_date,
         coalesce(t1.stock_code,t2.stock_code) as stock_code,
@@ -181,7 +181,7 @@ flg_add as(
     from
         refine_master
     where
-        omit_flg is false
+        omit_flg is false 
 ),
 flg_add_2 as(
     select

@@ -1,8 +1,60 @@
-create or replace table temp_folder.all_summary as(
+create or replace table securities_report_prd.all_summary as(
+with
+all_summary as(--3個でfull outerでcoalesceだと予期しない挙動が発生するので別々に実行
+    select
+        coalesce(t1.release_date,t2.release_date) as release_date,
+        coalesce(t1.stock_code,t2.stock_code) as stock_code,
+        coalesce(t1.title,t2.title) as title,
+        coalesce(t1.inpage_title,t2.inpage_title) as inpage_title,
+        coalesce(t1.period_start_date,cast(t2.period_start_date as string)) as period_start_date,
+        coalesce(t1.period_end_date,cast(t2.period_end_date as string)) as period_end_date,
+        coalesce(t1.xbrl,t2.pdf) as xbrl,
+        coalesce(t1.row_number,t2.row_number) as row_number,
+        normalize(nullif(coalesce(t1.col_1,t2.col_1),''),NFKC) as col_1, --pdf経由は空があるしnormalizeもしてない
+        normalize(nullif(coalesce(t1.col_2,t2.col_2),''),NFKC) as col_2,
+        normalize(nullif(coalesce(t1.col_3,t2.col_3),''),NFKC) as col_3,
+        normalize(nullif(coalesce(t1.col_4,t2.col_4),''),NFKC) as col_4,
+        normalize(nullif(coalesce(t1.col_5,t2.col_5),''),NFKC) as col_5,
+        normalize(nullif(coalesce(t1.col_6,t2.col_6),''),NFKC) as col_6,
+        normalize(nullif(coalesce(t1.col_7,t2.col_7),''),NFKC) as col_7,
+        normalize(nullif(coalesce(t1.col_8,t2.col_8),''),NFKC) as col_8,
+        normalize(nullif(coalesce(t1.col_9,t2.col_9),''),NFKC) as col_9,
+        normalize(nullif(coalesce(t1.col_10,t2.col_10),''),NFKC) as col_10,
+        normalize(nullif(coalesce(t1.col_11,t2.col_11),''),NFKC) as col_11,
+        normalize(nullif(coalesce(t1.col_12,t2.col_12),''),NFKC) as col_12        
+    from
+        `jpx.summary_*` as t1
+        
+    full outer join
+        `jpx.pdf_summary_*` as t2
+        on t1.release_date = t2.release_date and t1.stock_code = t2.stock_code and t1.title = t2.title and t1.row_number = t2.row_number
+)
 select
-    *
+    coalesce(t1.release_date,t2.release_date) as release_date,
+    coalesce(t1.stock_code,t2.stock_code) as stock_code,
+    coalesce(t1.title,t2.title) as title,
+    coalesce(t1.inpage_title,t2.inpage_title) as inpage_title,
+    coalesce(t1.period_start_date,t2.period_start_date) as period_start_date,
+    coalesce(t1.period_end_date,t2.period_end_date) as period_end_date,
+    coalesce(t1.xbrl,t2.xbrl) as xbrl,
+    coalesce(t1.row_number,t2.row_number) as row_number,
+    coalesce(t1.col_1,t2.col_1) as col_1,
+    coalesce(t1.col_2,t2.col_2) as col_2,
+    coalesce(t1.col_3,t2.col_3) as col_3,
+    coalesce(t1.col_4,t2.col_4) as col_4,
+    coalesce(t1.col_5,t2.col_5) as col_5,
+    coalesce(t1.col_6,t2.col_6) as col_6,
+    coalesce(t1.col_7,t2.col_7) as col_7,
+    coalesce(t1.col_8,t2.col_8) as col_8,
+    coalesce(t1.col_9,t2.col_9) as col_9,
+    coalesce(t1.col_10,t2.col_10) as col_10,
+    coalesce(t1.col_11,t2.col_11) as col_11,
+    coalesce(t1.col_12,t2.col_12) as col_12
 from
-    `jpx.summary_*`
+    spreadsheet_link.refine_summary as t1
+full outer join 
+    all_summary as t2
+    on t1.release_date = t2.release_date and t1.stock_code = t2.stock_code and t1.title = t2.title and t1.row_number = t2.row_number
 );
 
 
@@ -19,7 +71,7 @@ stock_data as(--ETFなどのデータも入ってるので上場銘柄のみに�
         case when row_number = 1 then replace(period_start_date,' ','') else period_start_date end as period_start_date,
         case when row_number = 1 then replace(replace(period_end_date,'2017-02-29','2017-02-28'),' ','') else period_end_date end as period_end_date,
     from
-        temp_folder.all_summary as t1
+        securities_report_dev.all_summary as t1
     inner join
         stock_codes as t2
         on t1.stock_code = t2.stock_code
@@ -209,7 +261,7 @@ current_version_add as(--当該行までで最大のperiod_quarterが現行版�
     from
         flg_add_2
 ),
-next_release_date_add as(--現行版の修正以外は参照する必要がないのでcurrent_version以外の行を除外,最後の短信は次回公開日がないので今日の30日後を次回公開日としておく
+next_release_date_add as(--現行版の修正以外は参照する必要がないのでcurrent_version以外の行を除外
     select
         *,
         case 
@@ -222,7 +274,7 @@ next_release_date_add as(--現行版の修正以外は参照する必要がな�
             when text_quarter = 7 then date_add(date_add(created_start_date,interval +22 month),interval -1 day)
         end as created_end_date,
         case
-            when release_date = max(release_date) over(partition by stock_code) then date_add(current_date('Asia/Tokyo'),interval 30 day)
+            when release_date = max(release_date) over(partition by stock_code) then current_date('Asia/Tokyo')
             else lead(release_date,1) over(partition by stock_code order by release_date,refine_flg,refine_flg2) 
         end as next_release_date,
     from
