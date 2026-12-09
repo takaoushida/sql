@@ -274,7 +274,7 @@ next_release_date_add as(--現行版の修正以外は参照する必要がな�
             when text_quarter = 7 then date_add(date_add(created_start_date,interval +22 month),interval -1 day)
         end as created_end_date,
         case
-            when release_date = max(release_date) over(partition by stock_code) then current_date('Asia/Tokyo')
+            when release_date = max(release_date) over(partition by stock_code) then date_add(current_date('Asia/Tokyo'),interval +1 day)
             else lead(release_date,1) over(partition by stock_code order by release_date,refine_flg,refine_flg2) 
         end as next_release_date,
     from
@@ -318,7 +318,6 @@ select
         else date_add(period_start_date,interval (quarter - 1) * 3 month)
     end as quarter_start_date,    
     period_end_date as quarter_end_date,
-    timestamp_add(current_timestamp(),interval +9 hour) as updated_at
 from 
     lead_end
 )
