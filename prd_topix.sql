@@ -1,4 +1,4 @@
-create or replace table finance_data.topix 
+create or replace table finance_data.topix_base 
 partition by created_at as(
 with
 tokyo_01 as(
@@ -13,7 +13,7 @@ quartely_report as(
         * ,
         row_number() over(partition by stock_code,period,quarter order by release_date desc,refine_flg desc) as row_number
     from
-        `securities_report.quartely_report_for_learning` 
+        securities_report_prd.quartely_report_for_learning
 ),
 quartely_report_max_only as(--最終行のみにする 
     select
@@ -33,27 +33,28 @@ quarter_lag_add as(
 date_tb as(
     select
         distinct
-        created_at
+        created_at,
+        min(created_at) over() as min_dt
     from
         tokyo_01
 ),
-pre_split_tb as(--split_dateが土曜日であることがあるのでsplit_date以降で結合
+pre_confirm_split_tb as(
     select
         t1.* except(split_date),
         t2.created_at,
         row_number() over(partition by stock_code,split_date order by created_at) as split_row_num
     from
-        `jpx.stock_split_*` as t1
+        securities_report_prd.split_list as t1
     inner join
         date_tb as t2
-        on t1.split_date <= t2.created_at
+        on t1.split_date <= t2.created_at and split_date >= min_dt
 ),
-split_tb as(--split_date以降の最初の日=翌営業日のみにする
+confirm_split_tb as(--split_date以降の最初の日=翌営業日のみにする
     select
         *,
         created_at as split_date
     from
-        pre_split_tb
+        pre_confirm_split_tb
     where
         split_row_num = 1
 ),
@@ -66,9 +67,7 @@ split_add as(
         t2.report_num,
         t2.quarter, 
         t2.stock_amount,     
-        (t3.split_stock_amount + t3.exist_stock_amount) / t3.exist_stock_amount as split_rate,--分割率,カテゴリとしては発表日ベース
-        t3.release_date as split_release_date,--株式分割発表日
-        (t6.split_stock_amount + t6.exist_stock_amount) / t6.exist_stock_amount as real_split_rate,--実際の分割日ベースの分割率 split_stock_amount:今回の分割で増加する株式数
+        t6.split_rate as real_split_rate,--実際の分割日ベースの分割率 split_stock_amount:今回の分割で増加する株式数
         row_number() over(partition by t1.stock_code,t6.split_date order by t1.stock_code) as split_row_num,
         t6.split_date as real_split_date
     from
@@ -77,10 +76,7 @@ split_add as(
         quarter_lag_add as t2
         on t1.stock_code = t2.stock_code and t1.created_at between t2.join_start_date and t2.join_end_date 
     left join
-        split_tb as t3
-        on t1.stock_code = t3.stock_code and t1.created_at = t3.release_date
-    left join
-        split_tb as t6
+        confirm_split_tb as t6 --stock_split,決算短信,mufgで取得したすべての株式分割日とrate
         on t1.stock_code = t6.stock_code and t1.created_at = t6.split_date
 ),
 quartely_report_add as(--実際の分割日ベースの分割率を翌営業日のみにする,split_row_num=1以外には付与されないがjoinで行が増幅するのでdistinct
@@ -95,8 +91,7 @@ quartely_report_add as(--実際の分割日ベースの分割率を翌営業日�
 ),
 data_tb as(--created_at,stock_codeに対し一意
     select
-        *,
-        max(split_release_date) over(partition by stock_code order by created_at) as running_release_date,   
+        * except(quarter),--quarterは決算短信由来のずれたquarterなのでここで破棄
         EXP(SUM(LOG(IFNULL(real_split_rate,1))) OVER (
             PARTITION BY stock_code
             ORDER BY created_at desc
@@ -111,25 +106,17 @@ data_tb as(--created_at,stock_codeに対し一意
         quartely_report_add
 ),
 base_aggre as(--各テクニカル指標の元となる値を集計
-    select t1.* except(split_rate),
-        lag(t1.close,1) over(partition by t1.stock_code order by t1.created_at) as before_close, --前日の値
-        t2.split_rate,
-        ifnull(lead(t1.cum_split_rate) over(partition by t1.stock_code order by t1.created_at),1) as adjust_split_rate,--調整前株価に戻すためのrate
-        case 
-            when t1.report_num = 1 then
-            last_value(t1.real_split_rate ignore nulls) over(partition by t1.stock_code,t1.quarter,t1.join_start_date order by t1.created_at) 
-        end as last_split_rate,--直近の株式分割率        
-    from 
-        data_tb as t1
-    left join
-        data_tb as t2
-        on t1.stock_code = t2.stock_code and t1.running_release_date = t2.split_release_date
+    select * ,
+        lag(close,1) over(partition by stock_code order by created_at) as before_close, --前日の値
+        ifnull(lead(cum_split_rate) over(partition by stock_code order by created_at),1) as adjust_split_rate,--cum_split_rateのままだと当日に累計除算されてしまうのでlagらせる
+     from 
+        data_tb 
 ),
-cum_split_rate_refine as(
+cum_split_rate_refine as(--株式分割による調整はここで確定
     select
         * except(stock_amount),
-        close * adjust_split_rate as before_adjust_close, --調整前株価の再現、時価総額に使用
-        final_stock_mount_adjust_split_rate * stock_amount as stock_amount --分割実施~分割を織り込んだ決算短信が発表されるまで株式数を分割後にしたもの
+        close * adjust_split_rate as before_adjust_close, --株式分割による調整済みの値がcloseのため、調整前のcloseを再現する　※分割日は累計除算されず、分割日の前日以前は累計除算される        
+        final_stock_mount_adjust_split_rate * stock_amount as stock_amount, --分割日に累計除算された株式数     
     from
         base_aggre 
 ),
@@ -165,76 +152,23 @@ stock_data_mst as(
     select
         distinct
         code,
-        dense_rank() over(order by type1) as type1
+        type1
     from
         stock_data_mst.stock_data_mst_tokyo_01 
-),
-sign_add3 as(
-    select 
-        t1.*,
-        t2.type1,
-    from 
-        sign_add2 as t1
-    left join
-        stock_data_mst as t2
-        on t1.stock_code = t2.code        
-),
-topix_base as(
-    select
-        *,
-        (close - before_close) / nullif(before_close,0) as topix_return,--topix用の値動きの割合
-        market_cap / nullif(sum(market_cap) over(partition by created_at,market_cap_section),0) as market_cap_rate, --topixを作る際の時価総額帯別加重 
-    from
-        sign_add3        
-),
-daily_aggre as(
-    select
-        created_at,
-        avg(close / nullif(before_close,0) -1) as daily_return,
-    from
-        topix_base
-    group by 1
-),
-pre_market as(
-    select
-        *,
-    from
-        daily_aggre
-),
-market as(
-    select
-        *,
-    from
-        pre_market
-),
---時価総額帯別テクニカル指標用のサブクエリ
-market_cap_section_daily as(
-    select
-        created_at,
-        market_cap_section,
-        avg(close / nullif(before_close,0) -1) as daily_return,
-        sum(topix_return * market_cap_rate) as topix_moving_rate, --値動きの割合に加重をかけて合計する
-      from
-        topix_base
-    group by 1,2
-),
-topix_rate_add as(
-    select
-        *,
-        EXP(
-            SUM(LOG(1 + IFNULL(topix_moving_rate,0))) 
-            OVER (
-                partition by market_cap_section
-                ORDER BY created_at 
-                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-            )
-        ) AS topix_rate --累積にする
-    from
-        market_cap_section_daily
 )
-select
-    * ,
-    100 * topix_rate as topix --時価総額帯別のtopix
-from
-    topix_rate_add
+select 
+    t1.created_at,
+    t1.stock_code,
+    t1.close,--当日の終値
+    t1.before_close,--前日の終値
+    t1.market_cap,--時価総額
+    t1.market_cap_section,--時価総額帯別セグメント,small,mid,large
+    t2.type1,--業種
+from 
+    sign_add2 as t1
+left join
+    stock_data_mst as t2
+    on t1.stock_code = t2.code        
 )
+
+
