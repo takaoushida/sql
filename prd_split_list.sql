@@ -31,19 +31,6 @@ split_tb as(--mufgの分割を正とするので先出情報以外は不要
     where
         release_date >= date_add(current_date('Asia/Tokyo'),interval - 30 day)
 ),
-refine_split_tb as(
-    select
-        t1.* except(split_date,split_rate,omit_flg,check_flg),
-        coalesce(t2.split_date,t1.split_date) as split_date,
-        coalesce(t2.split_rate,t1.split_rate) as split_rate,
-        coalesce(t2.omit_flg,t1.omit_flg) as omit_flg,
-        coalesce(t2.check_flg,t1.check_flg) as check_flg
-    from
-        split_tb as t1
-    left join
-        spreadsheet_link.refine_stock_split as t2
-        using(stock_code,release_date)
-),
 split_list as(--修正後のothers,stock_splitに加えmufgの株式分割履歴も入れる
 --mufgは少なくとも決算短信公開日の翌日には更新されていることを確認,一応は株式分割データを取得し続けるが参照はしないようにする
 --    select--決算短信に株式分割の有無の記載は義務ではないので抜けが多い,変なところで抜いてしまうこともある
@@ -63,7 +50,7 @@ split_list as(--修正後のothers,stock_splitに加えmufgの株式分割履歴
         t1.split_date,
         t1.split_rate,
     from
-        refine_split_tb  as t1
+        split_tb  as t1
     left join
         jpx.mufg_split_data as t2
         on t1.stock_code = t2.stock_code and t1.split_date = t2.split_date

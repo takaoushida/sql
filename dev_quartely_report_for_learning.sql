@@ -15,15 +15,15 @@ all_others as(
         coalesce(t1.q4_reward,t2.q4_reward) as q4_reward,
         t1.split_data
     from
-        `jpx_dev.others_*` as t1
+        `jpx.others_*` as t1
     full outer join
-        `jpx_dev.pdf_others_*` as t2
+        `jpx.pdf_others_*` as t2
         on t1.xbrl = t2.pdf      
 ),
 refine_others as(
     select
-        * except(split_date,split_rate),
-        array_agg(struct(split_date,split_rate)) as split_data
+        * except(split_date,split_rate,flg),
+        array_agg(struct(split_date,split_rate,flg)) as split_data
     from
         spreadsheet_link.refine_others
     group by 1,2,3,4,5,6,7,8,9,10,11

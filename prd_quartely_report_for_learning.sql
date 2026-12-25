@@ -22,8 +22,8 @@ all_others as(
 ),
 refine_others as(
     select
-        * except(split_date,split_rate),
-        array_agg(struct(split_date,split_rate)) as split_data
+        * except(split_date,split_rate,flg),
+        array_agg(struct(split_date,split_rate,flg)) as split_data
     from
         spreadsheet_link.refine_others
     group by 1,2,3,4,5,6,7,8,9,10,11
