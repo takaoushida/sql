@@ -8,7 +8,7 @@ partition by created_at as(
     from
         temp_folder.feature_learning_up
     where
-        created_at between '2025-04-01' and date_addd(current_date('Asia/Tokyo'),interval -120 day)
+        created_at between '2025-04-01' and date_add(current_date('Asia/Tokyo'),interval -120 day)
     group by 1,2 
 );
 
@@ -20,8 +20,8 @@ partition by created_at as(
         count(stock_code) as ids,
         count(case when down_flg = 1 then stock_code end) as down_ids
     from
-        temp_folder.feature_learning_up
+        temp_folder.feature_learning_down
     where
-        created_at between '2025-04-01' and date_addd(current_date('Asia/Tokyo'),interval -120 day)
+        created_at between '2025-04-01' and date_add(current_date('Asia/Tokyo'),interval -120 day)
     group by 1,2 
 );

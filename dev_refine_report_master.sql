@@ -318,7 +318,8 @@ select
         else date_add(period_start_date,interval (quarter - 1) * 3 month)
     end as quarter_start_date,    
     period_end_date as quarter_end_date,
-    timestamp_add(current_timestamp(),interval +9 hour) as updated_at
 from 
     lead_end
+where
+    period_start_date is not null
 )

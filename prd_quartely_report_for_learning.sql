@@ -269,14 +269,14 @@ base as(--beforeを掲載していない企業がある
     select
         t1.* ,
         t2.* except(xbrl,earnings,operating_income,ordinaly_profit,net_income,before_earnings,before_operating_income,before_ordinaly_profit,before_net_income),
-        cast(replace(replace(earnings,',',''),'(※)','') as float64) as earnings,
-        cast(replace(replace(operating_income,',',''),'(※)','') as float64) as operating_income,
-        cast(replace(replace(ordinaly_profit,',',''),'(※)','') as float64) as ordinaly_profit,
-        cast(replace(replace(net_income,',',''),'(※)','') as float64) as net_income,
-        cast(replace(replace(before_earnings,',',''),'(※)','') as float64) as before_earnings,
-        cast(replace(replace(before_operating_income,',',''),'(※)','') as float64) as before_operating_income,
-        cast(replace(replace(before_ordinaly_profit,',',''),'(※)','') as float64) as before_ordinaly_profit,
-        cast(replace(replace(before_net_income,',',''),'(※)','') as float64) as before_net_income,
+        cast(replace(replace(replace(earnings,',',''),'(※)',''),'百万円','') as float64) as earnings,
+        cast(replace(replace(replace(operating_income,',',''),'(※)',''),'百万円','') as float64) as operating_income,
+        cast(replace(replace(replace(ordinaly_profit,',',''),'(※)',''),'百万円','') as float64) as ordinaly_profit,
+        cast(replace(replace(replace(net_income,',',''),'(※)',''),'百万円','') as float64) as net_income,
+        cast(replace(replace(replace(before_earnings,',',''),'(※)',''),'百万円','') as float64) as before_earnings,
+        cast(replace(replace(replace(before_operating_income,',',''),'(※)',''),'百万円','') as float64) as before_operating_income,
+        cast(replace(replace(replace(before_ordinaly_profit,',',''),'(※)',''),'百万円','') as float64) as before_ordinaly_profit,
+        cast(replace(replace(replace(before_net_income,',',''),'(※)',''),'百万円','') as float64) as before_net_income,
        t3.* except(xbrl,split_data,period,stock_code,release_date),
         row_number() over(partition by t1.stock_code,t1.period,t1.quarter order by t1.release_date desc,t1.refine_flg desc,t1.refine_flg2) as row_number
     from
